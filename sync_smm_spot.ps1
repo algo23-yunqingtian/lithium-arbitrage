@@ -1,4 +1,4 @@
-# sync_smm_spot.ps1 — 每日「SMM 锂现货价」一键同步：读 转化成本(A-F) -> data/smm_spot.json -> git 提交推送
+﻿# sync_smm_spot.ps1 — 每日「SMM 锂现货价」一键同步：读 转化成本(A-F) -> data/smm_spot.json -> git 提交推送
 # 用法：  pwsh sync_smm_spot.ps1            (入库 + 提交 + 推送)
 #         pwsh sync_smm_spot.ps1 -NoPush    (只入库 + 提交，不推送)
 # 前置：  本机已 pip install openpyxl；仓库已配置好 git 远程(SSH) 凭据
