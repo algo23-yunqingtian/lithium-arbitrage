@@ -128,25 +128,24 @@
 <div class="arb-panel">
   <div class="head">
     <span class="title">加工套利 · 碳酸锂(LC) ↔ 氢氧化锂(LI)</span>
-    <span class="badge">理论比 1t LC → <b id="arb-ratio">1.135</b> t LI</span>
+    <span class="badge">理论比 1t LC → <b id="arb-ratio">1.143</b> t LH</span>
   </div>
   <div class="arb-form">
     <label>LC合约 <select id="arb-lc"></select></label>
     <label>LI(LH)合约 <select id="arb-li"></select></label>
-    <label>分子量 LI <input id="arb-mwlh" type="number" step="0.1" value="42"></label>
-    <label>分子量 LC <input id="arb-mwlc" type="number" step="0.1" value="37"></label>
+    <label>折算系数 1t氢氧化锂→<input id="arb-k" type="number" step="0.001" value="0.875">t碳酸锂</label>
     <label>碳→氢加工费(元/t电氢) <input id="arb-c2h" type="number" step="100" value="7000"></label>
     <label>氢→碳加工费(元/t电碳) <input id="arb-h2c" type="number" step="100" value="5000"></label>
     <label><input type="checkbox" id="arb-auto" checked> 跟随主力(最活跃)合约</label>
   </div>
   <div class="arb-cards">
     <div class="arb-card">
-      <div class="dir">LC → LI（碳转氢）<small> 1吨LC → <b id="arb-ratio-1">1.135</b> 吨LI</small><span id="arb-lc2lh-flag" class="tag"></span></div>
+      <div class="dir">LC → LH（碳转氢）<small> 1吨LC → <b id="arb-ratio-1">1.143</b> 吨LH</small><span id="arb-lc2lh-flag" class="tag"></span></div>
       <div class="profit" id="arb-lc2lh">—</div>
       <div class="rows" id="arb-lc2lh-rows"></div>
     </div>
     <div class="arb-card">
-      <div class="dir">LI → LC（氢转碳）<small> 1吨LI → <b id="arb-ratio-2">0.881</b> 吨LC</small><span id="arb-lh2lc-flag" class="tag"></span></div>
+      <div class="dir">LH → LC（氢转碳）<small> 1吨LH → <b id="arb-ratio-2">0.875</b> 吨LC</small><span id="arb-lh2lc-flag" class="tag"></span></div>
       <div class="profit" id="arb-lh2lc">—</div>
       <div class="rows" id="arb-lh2lc-rows"></div>
     </div>
@@ -154,7 +153,13 @@
   <div class="arb-note">加工费口径：碳转氢（电碳→粗电氢，苛化）按 <b>元/吨电氢(产品)</b> 计；氢转碳（粗电氢→电碳，碳化）按 <b>元/吨电碳(产品)</b> 计；分子量或加工费改动，右侧所有计算即时联动。套利基准=粗颗粒电氢（LI期货交割品级；微粉为粗颗粒研磨的溢价品种，另计研磨费）。</div>
   <div style="margin-top:10px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
     <span class="title" style="font-size:13px;">套利价差历史</span>
-    <span><b style="color:var(--accent)">实线=期货价口径</b>（LI 期货上市后每日收盘快照） · <b style="color:var(--muted)">虚线=现货价口径</b>（SMM 粗颗粒电氢/电碳，期货上市前按同一公式补历史） · 上方&gt;0 为套利机会 · 横轴下方拖拽框可缩放时间区间</span>
+    <span style="margin-left:auto;" id="arb-hist-mode">
+      <button class="btn active" data-m="bi">双向</button>
+      <button class="btn" data-m="single">单向（碳转氢）</button>
+    </span>
+  </div>
+  <div style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    <span id="arb-hist-legend"><b style="color:var(--accent)">实线=期货价口径</b>（LI 期货上市后每日收盘快照） · <b style="color:var(--muted)">虚线=现货价口径</b>（SMM 粗颗粒电氢/电碳，期货上市前按同一公式补历史） · 上方&gt;0 为套利机会 · 横轴下方拖拽框可缩放时间区间</span>
     <span id="arb-hist-count" style="color:var(--muted);font-size:11px;"></span>
   </div>
   <div class="chartbox" id="arb-hist-chart" style="height:210px;margin-top:6px;"><div class="hint">套利价差历史加载中…</div></div>
@@ -200,16 +205,25 @@ const QUOTE_MS = 5000;   // 实时报价/分时刷新（分钟级模式）
 const KLINE_MS = 30000;  // K线/价差刷新
 const DAILY_TTL = 60000; // 日K最小抓取间隔（省流量）
 
-/* ==== 加工套利参数（a/b 变量，可编辑；改动此处或页面上输入框，所有计算自动联动） ====
-   LI = 氢氧化锂（用户记作 LH，合约代码为 LI），LC = 碳酸锂
-   1吨 LC 理论 → MW_LH/MW_LC 吨 LI（42/37 ≈ 1.135）；加工费均按 元/吨LI 报价 */
+/* ==== 加工套利参数（可编辑；改动此处或页面上输入框，所有计算自动联动） ====
+   利润统一按「每吨氢氧化锂(LH)」计。
+   LC_PER_LH：折算系数 = 1吨氢氧化锂 ↔ 0.875吨碳酸锂（按锂含量折）
+   碳转氢(LH)：利润 = LH价 − LC_PER_LH×LC价 − COST_LC2LH
+   氢转碳(LC)：利润 = LC_PER_LH×LC价 − LH价 − COST_LH2LC
+   报价加工费 vs 实际加工成本：碳转氢 7000 vs ~5000；氢转碳 5000 vs ~4000
+   → 动机阈值：碳转氢利润 > -2000 具备碳转氢空间；氢转碳利润 > -1000 利于氢转碳 */
 const ARB = {
-  MW_LH: 42,        // 氢氧化锂(LI) 分子质量（a 之一）
-  MW_LC: 37,        // 碳酸锂(LC) 分子质量（a 之一）
-  COST_LC2LH: 7000, // 碳转氢(电碳→粗电氢,苛化) 加工费 元/吨氢氧化锂(产品)；×ratio=元/吨LC
-  COST_LH2LC: 5000, // 氢转碳(粗电氢→电碳,碳化) 加工费 元/吨碳酸锂(产品)；÷ratio=元/吨LI
+  LC_PER_LH: 0.875,    // 折算系数：1吨氢氧化锂 → 0.875吨碳酸锂
+  COST_LC2LH: 7000,    // 碳转氢(电碳→粗电氢) 报价加工费 元/吨氢氧化锂
+  COST_LH2LC: 5000,    // 氢转碳(粗电氢→电碳) 报价加工费 元/吨氢氧化锂
+  C2H_MOTIVE: -2000,   // 碳转氢动机阈值（利润>此值 → 具备碳转氢空间）
+  H2C_MOTIVE: -1000,   // 氢转碳动机阈值（利润>此值 → 利于氢转碳）
 };
-const arbRatio = () => ARB.MW_LH / ARB.MW_LC;   // 1吨LC → ratio 吨LI
+const arbRatio = () => 1 / ARB.LC_PER_LH;   // 1吨LC → 1/0.875 ≈ 1.143 吨氢氧化锂
+const arbK = () => ARB.LC_PER_LH;           // 1吨氢氧化锂 → 0.875 吨碳酸锂
+/* 单线碳转氢图的红/绿带边界：红带=利润>C2H_MOTIVE(-2000)；绿带=利润<-(COST_LC2LH+COST_LH2LC-H2C_MOTIVE)(=-11000) */
+const arbC2HBandTop = () => ARB.C2H_MOTIVE;
+const arbC2HBandBot = () => -(ARB.COST_LC2LH + ARB.COST_LH2LC - ARB.H2C_MOTIVE);
 const HISTORY_PATH = 'data/history.json';       // 每日快照（GitHub 作为长期存储）
 
 /* ==== 秒级盘口（可选）：部署 workers/sina-quotes.worker.js 到 Cloudflare Workers 后填入 URL 即启用 ==== */
@@ -235,6 +249,7 @@ const state = {
   paused:false, lastUpdate:null, _dailyTs:{},
   hist:{ days:[], arb:null },   // 每日快照历史（GitHub 长期存储）
   smm:null,                      // SMM 锂现货价日度+月均（转化成本 A-F，data/smm_spot.json）
+  arbHistMode:'bi',              // 套利价差历史视图：bi=双向 / single=单向(碳转氢)
 };
 
 /* ================= JSONP（串行，规避 window._ 覆盖） ================= */
@@ -586,11 +601,12 @@ function renderArb(){
   if (auto && liSel) liSel.value = mostActive('LI');
   const lc = lcSel ? lcSel.value : 'LC2705';
   const lh = liSel ? liSel.value : 'LI2707';
-  const ratio = arbRatio();
+  const ratio = arbRatio();   // 1吨LC → ratio 吨LH
+  const k = arbK();           // 1吨LH → k 吨LC
   const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   setTxt('arb-ratio', ratio.toFixed(3));
   setTxt('arb-ratio-1', ratio.toFixed(3));
-  setTxt('arb-ratio-2', (1/ratio).toFixed(3));
+  setTxt('arb-ratio-2', k.toFixed(3));
   const Plc = lastPrice(lc), Plh = lastPrice(lh);
   const vpLc = lastVolPos(lc), vpLh = lastVolPos(lh);
   const c2h = document.getElementById('arb-lc2lh'), h2c = document.getElementById('arb-lh2lc');
@@ -605,44 +621,58 @@ function renderArb(){
   }
   const lcLabel = CONTRACTS.find(c=>c.code===lc) || {};
   const liLabel = CONTRACTS.find(c=>c.code===lh) || {};
-  // LC→LI（碳转氢，苛化）：1吨LC + 加工 → ratio 吨电氢；加工费按 元/吨电氢(产品)计 → 每吨LC加工成本 = COST_LC2LH*ratio
-  const c2hCost = ARB.COST_LC2LH * ratio;
-  const profitC2H = ratio*Plh - Plc - c2hCost;       // 元/吨LC
-  const beC2H = (Plc + c2hCost)/ratio;               // 保本 电氢 价
-  // LI→LC（氢转碳，碳化）：1吨电氢 + 加工 → 1/ratio 吨电碳；加工费按 元/吨电碳(产品)计 → 每吨电氢加工成本 = COST_LH2LC/ratio
-  const h2cCost = ARB.COST_LH2LC / ratio;
-  const profitH2C = Plc/ratio - Plh - h2cCost;       // 元/吨LI(电氢)
-  const beH2C = (Plh + h2cCost)*ratio;               // 保本 电碳 价
-  if (c2h){ c2h.textContent = fmt(profitC2H,0) + ' 元/吨LC'; c2h.className = 'profit ' + cls(profitC2H); }
-  if (h2c){ h2c.textContent = fmt(profitH2C,0) + ' 元/吨LI'; h2c.className = 'profit ' + cls(profitH2C); }
-  const setFlag = (el, v) => { if (!el) return; el.textContent = v>0 ? '✅ 有机会' : (v<0 ? '无利' : '持平'); el.className = 'tag' + (v>0 ? ' ok' : ''); };
-  setFlag(fC2H, profitC2H); setFlag(fH2C, profitH2C);
+  // 碳转氢（LC→LH，苛化）：1吨氢氧化锂需 k 吨碳酸锂；利润按每吨氢氧化锂 = LH价 − k×LC价 − COST_LC2LH
+  const c2hCost = ARB.COST_LC2LH;                 // 元/吨氢氧化锂
+  const profitC2H = Plh - k*Plc - c2hCost;        // 元/吨氢氧化锂
+  const beC2H = k*Plc + c2hCost;                  // 保本 氢氧化锂 价
+  // 氢转碳（LH→LC，碳化）：1吨氢氧化锂可产 1/k 吨碳酸锂；利润按每吨氢氧化锂 = k×LC价 − LH价 − COST_LH2LC
+  const h2cCost = ARB.COST_LH2LC;                 // 元/吨氢氧化锂
+  const profitH2C = k*Plc - Plh - h2cCost;        // 元/吨氢氧化锂
+  const beH2C = (Plh + h2cCost)/k;                // 保本 碳酸锂 价
+  if (c2h){ c2h.textContent = fmt(profitC2H,0) + ' 元/吨氢氧化锂'; c2h.className = 'profit ' + cls(profitC2H); }
+  if (h2c){ h2c.textContent = fmt(profitH2C,0) + ' 元/吨氢氧化锂'; h2c.className = 'profit ' + cls(profitH2C); }
+  const setFlag = (el, v, th) => { if (!el) return; el.textContent = v > th ? '✅ 具备空间' : '无空间'; el.className = 'tag' + (v > th ? ' ok' : ''); };
+  setFlag(fC2H, profitC2H, ARB.C2H_MOTIVE); setFlag(fH2C, profitH2C, ARB.H2C_MOTIVE);
   const vp = (v) => (v===null||v===undefined) ? '—' : fmtBig(v);
   if (c2hRows) c2hRows.innerHTML =
     `对 <b>${lcLabel.label||lc}</b> × <b>${liLabel.label||lh}</b> · 量/仓 <b>${vp(vpLc.vol)}</b>/<b>${vp(vpLc.pos)}</b> vs <b>${vp(vpLh.vol)}</b>/<b>${vp(vpLh.pos)}</b><br>` +
-    `LC <b>${fmt(Plc)}</b> × ${ratio.toFixed(3)} + 加工 <b>${fmt(c2hCost,0)}</b> → 保本LI <b>${fmt(beC2H)}</b><br>` +
-    `LI现价 <b>${fmt(Plh)}</b> · 套利空间 <b>${fmt(profitC2H,0)}</b>`;
+    `LH <b>${fmt(Plh)}</b> − ${k.toFixed(3)}×LC <b>${fmt(Plc)}</b> − 加工 <b>${fmt(c2hCost,0)}</b> → 保本LH <b>${fmt(beC2H)}</b><br>` +
+    `套利空间 <b>${fmt(profitC2H,0)}</b> 元/吨LH · 动机阈值 > ${fmt(ARB.C2H_MOTIVE,0)}`;
   if (h2cRows) h2cRows.innerHTML =
     `对 <b>${lcLabel.label||lc}</b> × <b>${liLabel.label||lh}</b> · 量/仓 <b>${vp(vpLc.vol)}</b>/<b>${vp(vpLc.pos)}</b> vs <b>${vp(vpLh.vol)}</b>/<b>${vp(vpLh.pos)}</b><br>` +
-    `LI <b>${fmt(Plh)}</b> ÷ ${ratio.toFixed(3)} + 加工 <b>${fmt(h2cCost,0)}</b> → 保本LC <b>${fmt(beH2C)}</b><br>` +
-    `LC现价 <b>${fmt(Plc)}</b> · 套利空间 <b>${fmt(profitH2C,0)}</b>`;
+    `${k.toFixed(3)}×LC <b>${fmt(Plc)}</b> − LH <b>${fmt(Plh)}</b> − 加工 <b>${fmt(h2cCost,0)}</b> → 保本LC <b>${fmt(beH2C)}</b><br>` +
+    `套利空间 <b>${fmt(profitH2C,0)}</b> 元/吨LH · 动机阈值 > ${fmt(ARB.H2C_MOTIVE,0)}`;
 }
 
-/* ================= 渲染：套利价差历史（期货日度快照 + 现货价口径补历史） ================= */
+/* ================= 渲染：套利价差历史（期货日度快照 + 现货价口径补历史；单向/双向可切换） ================= */
 let arbHistChart=null;
+function arbHistData(){
+  // 期货价口径：从每日快照原始价(LC2705/LI2707)按新公式重算，保持口径一致
+  const days = (state.hist.days||[]).filter(d => d && d.arb && d.arb.LC2705 != null && d.arb.LI2707 != null);
+  // 现货价口径：SMM 日度（粗颗粒电氢=lhCoarse, 电碳=lc），同一公式往前补历史
+  const smmDays = (state.smm && Array.isArray(state.smm.days)) ? state.smm.days.filter(d => d && d.lhCoarse != null && d.lc != null) : [];
+  const k = arbK();
+  const futC2H = days.map(d => [d.date + ' 15:00', d.arb.LI2707 - k*d.arb.LC2705 - ARB.COST_LC2LH]);
+  const futH2C = days.map(d => [d.date + ' 15:00', k*d.arb.LC2705 - d.arb.LI2707 - ARB.COST_LH2LC]);
+  const spotC2H = smmDays.map(d => [d.date + ' 15:00', d.lhCoarse - k*d.lc - ARB.COST_LC2LH]);
+  const spotH2C = smmDays.map(d => [d.date + ' 15:00', k*d.lc - d.lhCoarse - ARB.COST_LH2LC]);
+  return { days, smmDays, futC2H, futH2C, spotC2H, spotH2C };
+}
+function arbHistMergedSingle(spotC2H, futC2H){
+  // 单向：合并为一条连续线。期货口径优先（上市后），上市前用现货口径
+  const map = new Map();
+  for (const p of spotC2H) map.set(p[0], p);
+  for (const p of futC2H)  map.set(p[0], p);
+  return Array.from(map.values()).sort((a,b)=> a[0]<b[0] ? -1 : 1);
+}
 function renderArbHist(){
-  const days = (state.hist.days||[]).filter(d => d && d.arb && d.arb.lc2lh_profit != null);
   const el = document.getElementById('arb-hist-chart');
   if (!el) return;
   const cnt = document.getElementById('arb-hist-count');
-  // 现货价口径：SMM 日度（粗颗粒电氢=lhCoarse, 电碳=lc），同一公式往前补历史
-  const ratio = arbRatio();
-  const smmDays = (state.smm && Array.isArray(state.smm.days)) ? state.smm.days.filter(d => d && d.lhCoarse != null && d.lc != null) : [];
-  const c2hCost = ARB.COST_LC2LH * ratio, h2cCost = ARB.COST_LH2LC / ratio;
-  const futC2H = days.map(d => [d.date + ' 15:00', d.arb.lc2lh_profit]);
-  const futH2C = days.map(d => [d.date + ' 15:00', d.arb.lh2lc_profit]);
-  const spotC2H = smmDays.map(d => [d.date + ' 15:00', ratio*d.lhCoarse - d.lc - c2hCost]);
-  const spotH2C = smmDays.map(d => [d.date + ' 15:00', d.lc/ratio - d.lhCoarse - h2cCost]);
+  const legend = document.getElementById('arb-hist-legend');
+  const mode = state.arbHistMode || 'bi';
+  const { days, smmDays, futC2H, futH2C, spotC2H, spotH2C } = arbHistData();
+  const bandTop = arbC2HBandTop(), bandBot = arbC2HBandBot();   // -2000 / -11000
   if (cnt) cnt.textContent = '· 期货口径 ' + days.length + ' 日 · 现货口径 ' + smmDays.length + ' 日（' + (smmDays.length ? smmDays[0].date : '—') + ' 起）';
   if (!days.length && !smmDays.length){
     el.innerHTML = '<div class="hint">暂无历史快照（每日 15:30 由 GitHub Actions 自动累积；现货口径需 data/smm_spot.json）</div>';
@@ -651,25 +681,62 @@ function renderArbHist(){
   if (!arbHistChart){ el.innerHTML=''; arbHistChart = echarts.init(el); }
   const allT = [...futC2H, ...futH2C, ...spotC2H, ...spotH2C].map(p => new Date(p[0]).getTime()).filter(Number.isFinite);
   const zline = allT.length ? [[Math.min(...allT),0],[Math.max(...allT),0]] : [];
-  arbHistChart.setOption({
+  const baseOption = {
     backgroundColor:'transparent', animation:false,
     grid:{left:60,right:60,top:30,bottom:30},
-    tooltip:{trigger:'axis',backgroundColor:'#21262d',borderColor:'#30363d',textStyle:{color:'#e6edf3'},valueFormatter:(v)=>fmt(v,0)+' 元/吨'},
+    tooltip:{trigger:'axis',backgroundColor:'#21262d',borderColor:'#30363d',textStyle:{color:'#e6edf3'},valueFormatter:(v)=>fmt(v,0)+' 元/吨LH'},
     legend:{textStyle:{color:'#8b949e',fontSize:10},top:2,right:6,type:'scroll'},
     xAxis:{type:'time',axisLine:{lineStyle:{color:'#30363d'}},axisLabel:{color:'#8b949e',fontSize:10,formatter:(v)=>{const d=new Date(v);return d.getFullYear()+'/'+(d.getMonth()+1);}}},
     yAxis:{scale:true,splitLine:{lineStyle:{color:'#21262d'}},axisLabel:{color:'#8b949e',fontSize:10,formatter:(v)=>fmt(v,0)}},
     dataZoom:[
       {type:'inside',xAxisIndex:0},
       {type:'slider',xAxisIndex:0,bottom:2,height:14,textStyle:{color:'#8b949e'},borderColor:'#30363d',backgroundColor:'#161b22',fillerColor:'rgba(88,166,255,.15)'}
-    ],
-    series:[
-      {name:'碳转氢 · 期货口径',type:'line',data:futC2H,showSymbol:true,symbolSize:4,lineStyle:{width:1.8,color:'#58a6ff'},itemStyle:{color:'#58a6ff'}},
-      {name:'氢转碳 · 期货口径',type:'line',data:futH2C,showSymbol:true,symbolSize:4,lineStyle:{width:1.8,color:'#bc8cff'},itemStyle:{color:'#bc8cff'}},
-      {name:'碳转氢 · 现货口径',type:'line',data:spotC2H,showSymbol:false,lineStyle:{width:1.2,type:'dashed',color:'#58a6ff',opacity:.7},itemStyle:{color:'#58a6ff'}},
-      {name:'氢转碳 · 现货口径',type:'line',data:spotH2C,showSymbol:false,lineStyle:{width:1.2,type:'dashed',color:'#bc8cff',opacity:.7},itemStyle:{color:'#bc8cff'}},
-      {name:'零线',type:'line',data:zline,showSymbol:false,silent:true,lineStyle:{width:1,type:'dotted',color:'#8b949e'}}
     ]
-  }, true);
+  };
+  if (mode === 'single'){
+    // 单向：一条碳转氢利润线（上市前现货口径 / 上市后期货口径），按 -2000/-11000 分带染色
+    if (legend) legend.innerHTML = '单线=碳转氢利润 <b style="color:#e6edf3">LH − ' + arbK().toFixed(3) + '×LC − ' + ARB.COST_LC2LH + '</b>（元/吨氢氧化锂） · 上市前=现货口径 / 上市后=期货口径 · <b style="color:#f85149">红=碳转氢空间(>&#8722;2000)</b> · <b style="color:#58a6ff">蓝=中间</b> · <b style="color:#3fb950">绿=利于氢转碳(&lt;&#8722;11000)</b> · 拖拽框可缩放';
+    const merged = arbHistMergedSingle(spotC2H, futC2H);
+    arbHistChart.setOption({
+      ...baseOption,
+      visualMap:{
+        type:'piecewise', show:false, seriesIndex:0, dimension:1,
+        pieces:[
+          {gt:bandTop,  color:'#f85149'},
+          {lte:bandTop, gt:bandBot, color:'#58a6ff'},
+          {lte:bandBot, color:'#3fb950'}
+        ]
+      },
+      series:[
+        {name:'碳转氢利润', type:'line', data:merged, showSymbol:false,
+         lineStyle:{width:1.8,color:'#58a6ff'},
+         itemStyle:{color:'#58a6ff'},
+         markLine:{silent:true,symbol:'none',data:[
+           {yAxis:bandTop,lineStyle:{color:'rgba(248,81,73,.6)',type:'dashed'},label:{formatter:bandTop+' 碳转氢线',color:'#f85149',fontSize:10}},
+           {yAxis:bandBot,lineStyle:{color:'rgba(63,185,80,.6)',type:'dashed'},label:{formatter:bandBot+' 氢转碳线',color:'#3fb950',fontSize:10}}
+         ]},
+         markArea:{silent:true,data:[
+           [{yAxis:bandTop,itemStyle:{color:'rgba(248,81,73,.07)'}},{yAxis:'max',itemStyle:{color:'rgba(248,81,73,.07)'},label:{show:true,position:'insideTop',color:'#f85149',fontSize:11,formatter:'具备碳转氢空间 (利润>'+bandTop+')'}}],
+           [{yAxis:'min',itemStyle:{color:'rgba(63,185,80,.07)'}},{yAxis:bandBot,itemStyle:{color:'rgba(63,185,80,.07)'},label:{show:true,position:'insideBottom',color:'#3fb950',fontSize:11,formatter:'利于氢转碳 (利润<'+bandBot+')'}}]
+         ]}
+        },
+        {name:'零线',type:'line',data:zline,showSymbol:false,silent:true,lineStyle:{width:1,type:'dotted',color:'#8b949e'}}
+      ]
+    }, true);
+  } else {
+    // 双向：碳转氢 + 氢转碳 × (期货实线 / 现货虚线)
+    if (legend) legend.innerHTML = '<b style="color:var(--accent)">实线=期货价口径</b>（LI 期货上市后每日收盘快照） · <b style="color:var(--muted)">虚线=现货价口径</b>（SMM 粗颗粒电氢/电碳，期货上市前按同一公式补历史） · 利润均按元/吨氢氧化锂 · 上方&gt;0 为套利机会 · 拖拽框可缩放';
+    arbHistChart.setOption({
+      ...baseOption,
+      series:[
+        {name:'碳转氢 · 期货口径',type:'line',data:futC2H,showSymbol:true,symbolSize:4,lineStyle:{width:1.8,color:'#58a6ff'},itemStyle:{color:'#58a6ff'}},
+        {name:'氢转碳 · 期货口径',type:'line',data:futH2C,showSymbol:true,symbolSize:4,lineStyle:{width:1.8,color:'#bc8cff'},itemStyle:{color:'#bc8cff'}},
+        {name:'碳转氢 · 现货口径',type:'line',data:spotC2H,showSymbol:false,lineStyle:{width:1.2,type:'dashed',color:'#58a6ff',opacity:.7},itemStyle:{color:'#58a6ff'}},
+        {name:'氢转碳 · 现货口径',type:'line',data:spotH2C,showSymbol:false,lineStyle:{width:1.2,type:'dashed',color:'#bc8cff',opacity:.7},itemStyle:{color:'#bc8cff'}},
+        {name:'零线',type:'line',data:zline,showSymbol:false,silent:true,lineStyle:{width:1,type:'dotted',color:'#8b949e'}}
+      ]
+    }, true);
+  }
 }
 
 /* ================= 渲染：SMM 锂现货价（转化成本 A-F：日度 + 当月日均） ================= */
@@ -797,8 +864,7 @@ function buildSelects(){
     el.value = ARB[key];
     el.onchange = () => { const v = parseFloat(el.value); if (!isNaN(v)){ ARB[key] = v; renderArb(); } };
   };
-  bindNum('arb-mwlh', 'MW_LH');
-  bindNum('arb-mwlc', 'MW_LC');
+  bindNum('arb-k', 'LC_PER_LH');
   bindNum('arb-c2h', 'COST_LC2LH');
   bindNum('arb-h2c', 'COST_LH2LC');
 }
@@ -820,6 +886,18 @@ function buildTabs(){
     };
   });
 }
+function buildArbHistMode(){
+  const box = document.getElementById('arb-hist-mode');
+  if (!box) return;
+  box.querySelectorAll('button').forEach(btn => {
+    btn.onclick = () => {
+      box.querySelectorAll('button').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.arbHistMode = btn.dataset.m;
+      renderArbHist();
+    };
+  });
+}
 
 /* ================= ECharts 加载（国内CDN优先，逐级降级） ================= */
 function loadECharts(i){
@@ -838,6 +916,7 @@ function loadECharts(i){
 async function start(){
   buildSelects();
   buildTabs();
+  buildArbHistMode();
   const rb = document.getElementById('rate-badge');
   if (rb) rb.innerHTML = '刷新 <b>' + (WORKER_URL ? ('秒级 ' + (SEC_MS/1000) + 's') : '报价5s / K线30s') + '</b>';
   document.getElementById('btn-pause').onclick = () => {
