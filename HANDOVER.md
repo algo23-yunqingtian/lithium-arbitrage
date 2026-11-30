@@ -2,7 +2,7 @@
 
 > 本文档面向**所有 agent**：本项目的位置、能力、验证方式、上线状态、凭证安全约定全部在此。
 > 维护者：DeepSeek Harness / SenseNova agent（2026-11-26 建立）
-> 最近更新：2026-11-27（加工费方向修正：碳转氢7000/氢转碳5000，按产品计价）
+> 最近更新：2026-11-30（SMM 锂现货价管线上线：smm_fetch 用插件代码+token 直抓，无需 Excel/点击；日度+月均面板）
 
 ---
 
@@ -31,6 +31,7 @@
 - [x] **V2 增强已上线**（`1615424`，2026-11-26）：K线显示增强 + LC↔LI 加工套利 + 每日快照长期存储
 - [x] **P0 增强已上线**（`60e1a10`，2026-11-26）：跟随主力合约 + 机会徽标高亮 + LC/LI 量仓显示
 - [x] **P1+P2 已上线**（`0214c15`，2026-11-26）：修复量仓字段错位 + 套利价差历史时序图 + 日内快照 + 合约扩至 7 + 新浪多源降级 + ECharts 第5 CDN
+- [x] **SMM 锂现货价管线已上线**（`64e7cca`，2026-11-30）：`smm_fetch.cs`→`smm_fetch.exe`（用插件自身代码 + `%APPDATA%\pro_addin\setting.ini` 的 token 直抓 `datapro-api.smm.cn`，**无需 Excel、无需点击**）→ `sync_smm_spot.py`（日度+当月日均→`data/smm_spot.json`）→ 看板「SMM 锂现货价」面板；**计划任务 `LithiumArb_SMMSpot_Daily` 每日 16:30 自动跑 `sync_smm_spot.ps1` 并推送**（Interactive only，需用户登录）。回退：插件缺失/失败时读 Excel `转化成本` A-F。
 
 **后续推送（其他 agent）**：
 ```powershell
