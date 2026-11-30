@@ -7,6 +7,16 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $repo
 
+# --- S4U(无论是否登录)兼容：任务可能不加载用户配置文件，显式补环境 ---
+$env:USERPROFILE = 'C:\Users\YAQH'
+$env:HOME = 'C:\Users\YAQH'
+$env:USERNAME = 'YAQH'
+# python / git 均为用户目录安装，S4U 会话 PATH 可能缺失，用绝对路径兜底
+$python = 'C:\Users\YAQH\AppData\Local\Programs\Python\Python312\python.exe'
+$git = 'C:\Users\YAQH\AppData\Local\git\cmd\git.exe'
+if (-not (Test-Path $python)) { Write-Host "!! python 未找到: $python" -ForegroundColor Red; exit 1 }
+if (-not (Test-Path $git))    { Write-Host "!! git 未找到: $git" -ForegroundColor Red; exit 1 }
+
 # [0] 确保 smm_fetch.exe 已编译（SMM DataPro 插件目录；缺则用 csc 编译源码）
 $addin = 'D:\SMMDatapro\ProExcelAddIn'
 $exe = Join-Path $addin 'smm_fetch.exe'
@@ -24,15 +34,15 @@ if (Test-Path $addin) {
 }
 
 Write-Host '[1/4] 抓取 SMM 锂现货价（smm_fetch.exe 直接抓取 / 兜底 Excel）并写入 data/smm_spot.json ...' -ForegroundColor Cyan
-python sync_smm_spot.py
+& $python sync_smm_spot.py
 if ($LASTEXITCODE -ne 0) { Write-Host '!! 同步失败（检查 python/openpyxl/源文件）' -ForegroundColor Red; exit 1 }
 
-git add data/smm_spot.json
-$changed = git status --porcelain data/smm_spot.json
+& $git add data/smm_spot.json
+$changed = & $git status --porcelain data/smm_spot.json
 if ($changed) {
   Write-Host '[2/4] 有变更，git 提交 ...' -ForegroundColor Cyan
   $msg = 'smm_spot: 每日锂现货价更新 ' + (Get-Date -Format 'yyyy-MM-dd HH:mm')
-  git commit -m $msg
+  & $git commit -m $msg
   if ($LASTEXITCODE -ne 0) { Write-Host '!! 提交失败' -ForegroundColor Red; exit 1 }
 } else {
   Write-Host '[2/4] 无变更（可能当天数据未出/重复），跳过提交' -ForegroundColor Yellow
@@ -40,6 +50,6 @@ if ($changed) {
 
 if ($NoPush) { Write-Host '[-NoPush] 已跳过推送。' -ForegroundColor Yellow; exit 0 }
 Write-Host '[3/4] git 推送 ...' -ForegroundColor Cyan
-git push
+& $git push
 if ($LASTEXITCODE -ne 0) { Write-Host '!! 推送失败（网络/凭据/远端锁定），数据已在本地 data/smm_spot.json' -ForegroundColor Red; exit 1 }
 Write-Host '完成：SMM 锂现货价已同步到 GitHub（Pages 约1分钟生效）。' -ForegroundColor Green
