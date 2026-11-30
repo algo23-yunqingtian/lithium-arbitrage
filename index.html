@@ -173,6 +173,20 @@
   <div style="margin-top:6px;font-size:11px;color:var(--muted);" id="heat-note"></div>
 </div>
 
+<div class="arb-panel">
+  <div class="head">
+    <span class="title">SMM 锂现货价 · 日度（转化成本 A-F）</span>
+    <span class="badge" id="smm-latest">加载中…</span>
+  </div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">
+    粗颗粒电氢 / 微粉电氢 / 电碳 / 工碳（元/吨，含13%增值税 · SMM 网上现货价）· 实线=日度 · 虚线=当月日均
+    <span style="margin-left:8px;">数据 <code>data/smm_spot.json</code>（每日16点后刷有色网插件 → sync_smm_spot.ps1 入库推送）</span>
+  </div>
+  <div id="smm-cards" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;"></div>
+  <div class="chartbox" id="smm-chart" style="height:230px;margin-top:6px;"><div class="hint">SMM 现货价加载中…</div></div>
+  <div style="margin-top:6px;font-size:11px;color:var(--muted);" id="smm-note"></div>
+</div>
+
 <div class="foot">
   数据源：新浪财经期货行情接口（免费、无需token、JSONP 跨域直连）· 涨跌基准自动降级链：昨结算 → 昨收 → 当日开盘<br>
   仓库 <code>algo23-yunqingtian/lithium-arbitrage</code> · 纯静态页面，GitHub Pages · 碳酸锂(LC) / 氢氧化锂(LI) 均为广州期货交易所品种 · 点击卡片切换焦点合约<br>
@@ -234,6 +248,7 @@ const state = {
   paused:false, lastUpdate:null, _dailyTs:{},
   hist:{ days:[], arb:null },   // 每日快照历史（GitHub 长期存储）
   heat:null,                     // 日度热度数据（SMM 情绪因子，data/heat.json）
+  smm:null,                      // SMM 锂现货价日度+月均（转化成本 A-F，data/smm_spot.json）
 };
 
 /* ================= JSONP（串行，规避 window._ 覆盖） ================= */
@@ -369,6 +384,7 @@ async function loadHistory(){
   await get(HISTORY_PATH, j => { if (Array.isArray(j.days)) state.hist = j; });
   await get('data/intraday.json', j => { if (Array.isArray(j.points)) state.hist.intra = j.points; });
   await get('data/heat.json', j => { if (Array.isArray(j.days)) state.heat = j; });
+  await get('data/smm_spot.json', j => { if (j && Array.isArray(j.days)) state.smm = j; });
 }
 /* 最新价（分时最后一点，秒级模式优先） */
 function lastPrice(code){
@@ -714,6 +730,60 @@ function renderHeat(){
   if (note) note.textContent = '算术指标（如 LC−LTH 热度差、热度×价差等）待你提供公式后接入 —— 当前展示原始 SMM 情绪因子。';
 }
 
+/* ================= 渲染：SMM 锂现货价（转化成本 A-F：日度 + 当月日均） ================= */
+let smmChart=null;
+const SMM_KEYS = [['lc','电碳','#e06c75'],['lhCoarse','粗颗粒电氢','#61afef'],['lhMicro','微粉电氢','#c678dd'],['ic','工碳','#98c379'],['spread','电氢−电碳价差','#f0883e']];
+function renderSmm(){
+  const el = document.getElementById('smm-chart');
+  if (!el) return;
+  const d = state.smm;
+  const days = (d && Array.isArray(d.days)) ? d.days : [];
+  const monthly = (d && Array.isArray(d.monthly)) ? d.monthly : [];
+  const latest = document.getElementById('smm-latest');
+  const note = document.getElementById('smm-note');
+  const cardsEl = document.getElementById('smm-cards');
+  if (latest) latest.textContent = days.length ? ('共 ' + days.length + ' 个交易日 · 最新 ' + days[days.length-1].date) : '暂无数据';
+  if (!days.length){
+    el.innerHTML = '<div class="hint">暂无 SMM 现货价（data/smm_spot.json；每日16点后刷有色网插件 → sync_smm_spot.ps1 入库推送）</div>';
+    return;
+  }
+  const lastDay = days[days.length-1];
+  const curMonth = lastDay.date.slice(0,7);
+  const curAvg = monthly.find(m => m.month === curMonth);
+  // 卡片：每个系列 最新日度 + 当月日均
+  if (cardsEl){
+    cardsEl.innerHTML = '';
+    for (const [k,cn] of SMM_KEYS){
+      const dayV = lastDay[k];
+      const avgV = curAvg ? curAvg[k] : null;
+      const card = document.createElement('div');
+      card.style.cssText = 'flex:1;min-width:120px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:6px 10px;';
+      card.innerHTML = '<div style="font-size:11px;color:#8b949e;">' + cn + '</div>' +
+        '<div style="font-size:16px;font-weight:600;color:#e6edf3;">' + fmt(dayV,0) + '<span style="font-size:10px;color:#8b949e;margin-left:3px;">元/吨</span></div>' +
+        '<div style="font-size:10px;color:#8b949e;">' + curMonth + '月均 ' + (avgV!=null ? fmt(avgV,0) : '—') + '</div>';
+      cardsEl.appendChild(card);
+    }
+  }
+  if (!smmChart){ el.innerHTML=''; smmChart = echarts.init(el); }
+  const series = [];
+  for (const [k,cn,color] of SMM_KEYS){
+    series.push({ name:cn+'（日度）', type:'line', showSymbol:false, data:days.filter(x=>x[k]!=null).map(x=>[x.date+' 15:00', x[k]]), lineStyle:{width:1.5,color}, itemStyle:{color} });
+  }
+  for (const [k,cn,color] of SMM_KEYS){
+    series.push({ name:cn+'（月均）', type:'line', showSymbol:false, data:monthly.filter(x=>x[k]!=null).map(x=>[x.month+'-01 15:00', x[k]]), lineStyle:{width:1,color,type:'dashed'}, itemStyle:{color} });
+  }
+  smmChart.setOption({
+    backgroundColor:'transparent', animation:false,
+    grid:{left:56,right:16,top:30,bottom:26},
+    tooltip:{trigger:'axis',backgroundColor:'#21262d',borderColor:'#30363d',textStyle:{color:'#e6edf3'},valueFormatter:(v)=>fmt(v,0)},
+    legend:{textStyle:{color:'#8b949e',fontSize:10},top:2,right:6,type:'scroll'},
+    xAxis:{type:'time',axisLine:{lineStyle:{color:'#30363d'}},axisLabel:{color:'#8b949e',fontSize:10,formatter:(v)=>{const d=new Date(v);return d.getFullYear()+'/'+(d.getMonth()+1);}}},
+    yAxis:{scale:true,splitLine:{lineStyle:{color:'#21262d'}},axisLabel:{color:'#8b949e',fontSize:10,formatter:(v)=>fmt(v,0)}},
+    series
+  }, true);
+  if (note) note.textContent = '月均 = 当月日均（该月有数据天数平均）· 数据源 SMM 有色网插件「转化成本」sheet A-F 列（含13%增值税、元/吨）。';
+}
+
 /* ================= 主刷新 ================= */
 async function refreshQuote(){
   if (state.paused) return;
@@ -832,6 +902,7 @@ async function start(){
     if (spreadChart) spreadChart.resize();
     if (arbHistChart) arbHistChart.resize();
     if (heatChart) heatChart.resize();
+    if (smmChart) smmChart.resize();
   });
   try {
     await loadECharts(0);
@@ -843,7 +914,7 @@ async function start(){
   await refreshQuote();
   await refreshKline();
   resolveAllBase();
-  renderCards(); renderIntraday(); renderSpread(); renderArb(); renderArbHist(); renderHeat();
+  renderCards(); renderIntraday(); renderSpread(); renderArb(); renderArbHist(); renderHeat(); renderSmm();
   setInterval(refreshQuote, QUOTE_MS);
   setInterval(refreshKline, KLINE_MS);
 
