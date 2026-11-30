@@ -444,6 +444,8 @@ function renderKline(){
   const kdata  = rows.map(r => [num(r.o), num(r.c), num(r.l), num(r.h)]);
   const vols   = rows.map(r => num(r.v)||0);
   const poss   = rows.map(r => num(r.p)||0);
+  // 成交量柱按当日涨跌染色（阳=绿/阴=红），更醒目
+  const volColors = rows.map(r => { const c=num(r.c), o=num(r.o); return (c!=null && o!=null && c>=o) ? 'rgba(63,185,80,.65)' : 'rgba(248,81,73,.65)'; });
   const closes = rows.map(r => num(r.c));
   const ma = (n) => closes.map((_,i)=> i+1<n ? null : +(closes.slice(i+1-n,i+1).reduce((a,b)=>a+b,0)/n).toFixed(1));
   if (!klineChart){
@@ -456,9 +458,9 @@ function renderKline(){
   klineChart.setOption({
     backgroundColor:'transparent', animation:false,
     grid:[
-      {left:56,right:16,top:14,height:'46%'},
-      {left:56,right:16,top:'58%',height:'15%'},
-      {left:56,right:16,top:'77%',height:'13%'},
+      {left:56,right:16,top:14,height:'42%'},
+      {left:56,right:16,top:'58%',height:'17%'},
+      {left:56,right:16,top:'78%',height:'14%'},
     ],
     tooltip:{trigger:'axis',axisPointer:{type:'cross'},backgroundColor:'#21262d',borderColor:'#30363d',textStyle:{color:'#e6edf3'}},
     axisPointer:{link:[{xAxisIndex:'all'}]},
@@ -469,8 +471,8 @@ function renderKline(){
     ],
     yAxis:[
       {scale:true,splitLine:{lineStyle:{color:'#21262d'}},axisLabel:{color:'#8b949e',fontSize:10}},
-      {gridIndex:1,splitNumber:2,axisLabel:{color:'#8b949e',fontSize:10},splitLine:{show:false}},
-      {gridIndex:2,splitNumber:2,axisLabel:{color:'#8b949e',fontSize:10},splitLine:{show:false}}
+      {gridIndex:1,scale:true,splitNumber:2,axisLabel:{color:'#8b949e',fontSize:10},splitLine:{lineStyle:{color:'#21262d'}}},
+      {gridIndex:2,scale:true,splitNumber:2,axisLabel:{color:'#8b949e',fontSize:10},splitLine:{lineStyle:{color:'#21262d'}}}
     ],
     dataZoom:[
       {type:'inside',xAxisIndex:[0,1,2],start:defStart,end:100},
@@ -481,8 +483,8 @@ function renderKline(){
       {name:'MA5',type:'line',data:ma(5),smooth:true,showSymbol:false,lineStyle:{width:1,color:'#d29922'}},
       {name:'MA10',type:'line',data:ma(10),smooth:true,showSymbol:false,lineStyle:{width:1,color:'#58a6ff'}},
       {name:'MA20',type:'line',data:ma(20),smooth:true,showSymbol:false,lineStyle:{width:1,color:'#bc8cff'}},
-      {name:'成交量',type:'bar',xAxisIndex:1,yAxisIndex:1,data:vols,itemStyle:{color:'#30363d'}},
-      {name:'持仓',type:'line',xAxisIndex:2,yAxisIndex:2,data:poss,showSymbol:false,lineStyle:{width:1,color:'#d29922'}}
+      {name:'成交量',type:'bar',xAxisIndex:1,yAxisIndex:1,data:vols,itemStyle:{color:(p)=>volColors[p.dataIndex]||'#30363d'}},
+      {name:'持仓',type:'line',xAxisIndex:2,yAxisIndex:2,data:poss,showSymbol:false,lineStyle:{width:2,color:'#f0883e'},itemStyle:{color:'#f0883e'},areaStyle:{color:'rgba(240,136,62,.12)'}}
     ]
   }, true);
 }
