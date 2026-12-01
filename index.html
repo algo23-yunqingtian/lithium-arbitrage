@@ -162,7 +162,7 @@
     <span id="arb-hist-legend"><b style="color:var(--accent)">实线=期货价口径</b>（LI 期货上市后每日收盘快照） · <b style="color:var(--muted)">虚线=现货价口径</b>（SMM 粗颗粒电氢/电碳，期货上市前按同一公式补历史） · 上方&gt;0 为套利机会 · 横轴下方拖拽框可缩放时间区间</span>
     <span id="arb-hist-count" style="color:var(--muted);font-size:11px;"></span>
   </div>
-  <div class="chartbox" id="arb-hist-chart" style="height:210px;margin-top:6px;"><div class="hint">套利价差历史加载中…</div></div>
+  <div class="chartbox" id="arb-hist-chart" style="height:420px;margin-top:6px;"><div class="hint">套利价差历史加载中…</div></div>
 </div>
 
 <div class="arb-panel">
@@ -177,6 +177,31 @@
   <div id="smm-cards" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;"></div>
   <div class="chartbox" id="smm-chart" style="height:230px;margin-top:6px;"><div class="hint">SMM 现货价加载中…</div></div>
   <div style="margin-top:6px;font-size:11px;color:var(--muted);" id="smm-note"></div>
+</div>
+
+<div class="arb-panel">
+  <div class="head">
+    <span class="title">月差 / 期限结构曲线 <small>近月=0 · 结算价口径</small></span>
+    <span class="badge" id="ms-note">加载中…</span>
+  </div>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">
+    各合约月份<b>结算价 − 近月(最近挂牌月)结算价</b>，单位 元/吨 · 近月为 0 · 拖动日期滑条看历史任一天的期限结构（&gt;0 Contango 远月升水 / &lt;0 Back 远月贴水）· 数据 <code>data/month_spread.json</code>（新浪财经各合约日结算价，LC 上市 2023-07 · LI 上市 2026-11-26 仅 3 天）
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+    <div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:2px;">碳酸锂 <b style="color:var(--accent)">LC</b></div>
+      <div class="chartbox" id="ms-lc-chart" style="height:280px;"><div class="hint">月差加载中…</div></div>
+      <input type="range" id="ms-lc-slider" min="0" max="0" value="0" style="width:100%;margin-top:4px;accent-color:#58a6ff;">
+      <div style="font-size:11px;color:var(--muted);text-align:center;margin-top:2px;" id="ms-lc-date">—</div>
+    </div>
+    <div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:2px;">氢氧化锂 <b style="color:#bc8cff">LI</b></div>
+      <div class="chartbox" id="ms-li-chart" style="height:280px;"><div class="hint">月差加载中…</div></div>
+      <input type="range" id="ms-li-slider" min="0" max="0" value="0" style="width:100%;margin-top:4px;accent-color:#bc8cff;">
+      <div style="font-size:11px;color:var(--muted);text-align:center;margin-top:2px;" id="ms-li-date">—</div>
+    </div>
+  </div>
+  <div style="font-size:11px;color:var(--muted);margin-top:6px;" id="ms-note2"></div>
 </div>
 
 <div class="foot">
@@ -249,6 +274,8 @@ const state = {
   paused:false, lastUpdate:null, _dailyTs:{},
   hist:{ days:[], arb:null },   // 每日快照历史（GitHub 长期存储）
   smm:null,                      // SMM 锂现货价日度+月均（转化成本 A-F，data/smm_spot.json）
+  ms:null,                       // 各合约月份日结算价（data/month_spread.json，月差/期限结构）
+  msDates:{LC:[],LI:[]},         // 各品种可选日期（近月+≥1 远月有数据）
   arbHistMode:'bi',              // 套利价差历史视图：bi=双向 / single=单向(碳转氢)
 };
 
@@ -385,6 +412,7 @@ async function loadHistory(){
   await get(HISTORY_PATH, j => { if (Array.isArray(j.days)) state.hist = j; });
   await get('data/intraday.json', j => { if (Array.isArray(j.points)) state.hist.intra = j.points; });
   await get('data/smm_spot.json', j => { if (j && Array.isArray(j.days)) state.smm = j; });
+  await get('data/month_spread.json', j => { if (j && j.contracts) state.ms = j; });
 }
 /* 最新价（分时最后一点，秒级模式优先） */
 function lastPrice(code){
@@ -800,6 +828,82 @@ function renderSmm(){
   if (note) note.textContent = '月均 = 当月日均（该月有数据天数平均）· 数据源 SMM 有色网插件「转化成本」sheet A-F 列（含13%增值税、元/吨）· 价差(电氢−电碳)为右轴。';
 }
 
+/* ================= 渲染：月差 / 期限结构曲线（各合约月结算价 − 近月结算价，近月=0） ================= */
+let msLcChart=null, msLiChart=null;
+function msMonthIdx(code){ const yy=parseInt(code.slice(2,4),10), mm=parseInt(code.slice(4,6),10); return (2000+yy)*12 + (mm-1); }
+function msLabel(code){ return code.slice(2,4) + '-' + code.slice(4,6); }   // 'LC2705' -> '27-05'
+function msProdCodes(prod){ const c=(state.ms&&state.ms.contracts)||{}; return Object.keys(c).filter(k=>k.startsWith(prod)&&c[k].length).sort(); }
+function msProdDates(prod){
+  const c=(state.ms&&state.ms.contracts)||{}, codes=msProdCodes(prod);
+  const set=new Set();
+  for (const code of codes) for (const r of c[code]) set.add(r.d);
+  return Array.from(set).filter(d => { let n=0; for (const code of codes) if (c[code].some(r=>r.d===d)) n++; return n>=2; }).sort();
+}
+function msStructure(prod, date){
+  const c=(state.ms&&state.ms.contracts)||{}, codes=msProdCodes(prod);
+  const rows=[];
+  for (const code of codes){ const r=c[code].find(x=>x.d===date); if (r) rows.push({code,settle:r.s,mi:msMonthIdx(code)}); }
+  rows.sort((a,b)=>a.mi-b.mi);
+  if (!rows.length) return {front:null,frontLabel:null,frontSettle:null,points:[]};
+  const front=rows[0], frontSettle=front.settle;
+  return { front:front.code, frontLabel:msLabel(front.code), frontSettle,
+    points: rows.map(r=>({code:r.code,label:msLabel(r.code),settle:r.settle,spread:r.settle-frontSettle})) };
+}
+function renderMsChart(prod, date){
+  const id = prod==='LC' ? 'ms-lc-chart' : 'ms-li-chart';
+  const dateEl = document.getElementById(prod==='LC' ? 'ms-lc-date' : 'ms-li-date');
+  const el = document.getElementById(id);
+  if (!el) return;
+  const {front,frontLabel,frontSettle,points} = msStructure(prod, date);
+  if (dateEl) dateEl.textContent = date + ' · 近月 ' + frontLabel + ' 结算 ' + fmt(frontSettle,0) + ' 元/吨 · 共 ' + points.length + ' 月';
+  let chart = prod==='LC' ? msLcChart : msLiChart;
+  if (!chart){ el.innerHTML=''; chart = prod==='LC' ? (msLcChart=echarts.init(el)) : (msLiChart=echarts.init(el)); }
+  const accent = prod==='LC' ? '#58a6ff' : '#bc8cff';
+  chart.setOption({
+    backgroundColor:'transparent', animation:false,
+    grid:{left:50,right:16,top:20,bottom:24},
+    tooltip:{trigger:'axis',backgroundColor:'#21262d',borderColor:'#30363d',textStyle:{color:'#e6edf3'},
+      formatter:(params)=>{ const pt=points[params[0].dataIndex]; if(!pt) return '';
+        return pt.label+' 月<br>结算 <b>'+fmt(pt.settle,0)+'</b> 元/吨<br>月差(减近月) <b style="color:'+(pt.spread>=0?'#f85149':'#3fb950')+'">'+(pt.spread>0?'+':'')+fmt(pt.spread,0)+'</b> 元/吨'; }},
+    xAxis:{type:'category',data:points.map(p=>p.label),axisLine:{lineStyle:{color:'#30363d'}},axisLabel:{color:'#8b949e',fontSize:10}},
+    yAxis:{scale:true,splitLine:{lineStyle:{color:'#21262d'}},axisLabel:{color:'#8b949e',fontSize:10,formatter:(v)=>fmt(v,0)}},
+    series:[{
+      name:'月差(结算−近月)',type:'line',
+      data:points.map(p=>p.spread),
+      lineStyle:{width:2,color:accent},itemStyle:{color:accent},symbol:'circle',symbolSize:6,
+      markLine:{silent:true,symbol:'none',data:[{yAxis:0,lineStyle:{color:'#8b949e',type:'dashed'},label:{formatter:'近月=0',color:'#8b949e',fontSize:10}}]},
+      markArea:{silent:true,data:[
+        [{yAxis:0,itemStyle:{color:'rgba(248,81,73,.05)'}},{yAxis:'max',itemStyle:{color:'rgba(248,81,73,.05)'},label:{show:true,position:'insideTop',color:'#f85149',fontSize:10,formatter:'Contango 远月升水'}}],
+        [{yAxis:'min',itemStyle:{color:'rgba(63,185,80,.05)'}},{yAxis:0,itemStyle:{color:'rgba(63,185,80,.05)'},label:{show:true,position:'insideBottom',color:'#3fb950',fontSize:10,formatter:'Back 远月贴水'}}]
+      ]}
+    }]
+  }, true);
+}
+function bindMsSlider(prod, dates, sliderId){
+  const slider = document.getElementById(sliderId);
+  const el = document.getElementById(prod==='LC'?'ms-lc-chart':'ms-li-chart');
+  if (!slider || !el) return;
+  if (!dates.length){ el.innerHTML='<div class="hint">暂无可用日期（近月+≥1远月均有数据）</div>'; return; }
+  slider.min=0; slider.max=dates.length-1; slider.value=dates.length-1;
+  renderMsChart(prod, dates[dates.length-1]);
+  slider.oninput = () => renderMsChart(prod, dates[+slider.value]);
+}
+function renderMs(){
+  const note = document.getElementById('ms-note'), note2 = document.getElementById('ms-note2');
+  const c=(state.ms&&state.ms.contracts)||{};
+  if (!Object.keys(c).length){
+    if (note) note.textContent='暂无数据（data/month_spread.json；运行 fetch_month_spread.py 生成）';
+    ['ms-lc-chart','ms-li-chart'].forEach(id=>{const e=document.getElementById(id); if(e) e.innerHTML='<div class="hint">暂无月差数据</div>';});
+    return;
+  }
+  const lcDates=msProdDates('LC').filter(d => d >= '2024-01-01'), liDates=msProdDates('LI');
+  state.msDates.LC=lcDates; state.msDates.LI=liDates;
+  if (note) note.textContent='LC 可选 ' + lcDates.length + ' 天（' + (lcDates[0]||'—') + ' 起）· LI 可选 ' + liDates.length + ' 天';
+  if (note2) note2.textContent='近月 = 当日最早有结算的挂牌月（随日期滚动）；月差 = 该月结算 − 近月结算（元/吨）；数据源 新浪财经 getDailyKLine 各合约日结算价（LC ' + msProdCodes('LC').length + ' 合约 / LI ' + msProdCodes('LI').length + ' 合约）。LC 滑条自 2024-01 起（2023 已到期近月合约被数据源清除，早于 2024-01 的近月失真，故截断）；LI 2026-11-26 上市，仅 3 个交易日，曲线较短属正常。';
+  bindMsSlider('LC', lcDates, 'ms-lc-slider');
+  bindMsSlider('LI', liDates, 'ms-li-slider');
+}
+
 /* ================= 主刷新 ================= */
 async function refreshQuote(){
   if (state.paused) return;
@@ -930,6 +1034,8 @@ async function start(){
     if (spreadChart) spreadChart.resize();
     if (arbHistChart) arbHistChart.resize();
     if (smmChart) smmChart.resize();
+    if (msLcChart) msLcChart.resize();
+    if (msLiChart) msLiChart.resize();
   });
   try {
     await loadECharts(0);
@@ -941,7 +1047,7 @@ async function start(){
   await refreshQuote();
   await refreshKline();
   resolveAllBase();
-  renderCards(); renderIntraday(); renderSpread(); renderArb(); renderArbHist(); renderSmm();
+  renderCards(); renderIntraday(); renderSpread(); renderArb(); renderArbHist(); renderSmm(); renderMs();
   setInterval(refreshQuote, QUOTE_MS);
   setInterval(refreshKline, KLINE_MS);
 
