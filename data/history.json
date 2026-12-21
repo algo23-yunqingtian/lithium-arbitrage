@@ -1955,9 +1955,9 @@
      "v": 14,
      "p": 79,
      "s": 91880,
-     "live": 91180,
-     "liveVol": 14,
-     "livePos": 79
+     "live": null,
+     "liveVol": 0,
+     "livePos": null
     },
     "LI2707": {
      "date": "2026-12-21",
@@ -1994,9 +1994,9 @@
      "v": 7,
      "p": 7,
      "s": 82580,
-     "live": 82560,
-     "liveVol": 7,
-     "livePos": 7
+     "live": null,
+     "liveVol": 0,
+     "livePos": null
     }
    },
    "arb": {
