@@ -2296,9 +2296,9 @@
      "v": 9,
      "p": 70,
      "s": 81740,
-     "live": 82060,
-     "liveVol": 9,
-     "livePos": 70
+     "live": null,
+     "liveVol": 0,
+     "livePos": null
     },
     "LI2711": {
      "date": "2026-12-24",
