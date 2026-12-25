@@ -2414,9 +2414,9 @@
      "v": 1,
      "p": 6,
      "s": 81860,
-     "live": 81860,
-     "liveVol": 1,
-     "livePos": 6
+     "live": null,
+     "liveVol": 0,
+     "livePos": null
     }
    },
    "arb": {
